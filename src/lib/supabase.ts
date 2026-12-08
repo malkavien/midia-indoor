@@ -8,7 +8,9 @@ let cachedConfigSig = '';
 
 export function getSupabaseConfig(): SupabaseRuntimeConfig | null {
   const envUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ||
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY) as string | undefined;
 
   if (envUrl && envKey && envUrl.startsWith('http')) {
     return { url: envUrl.trim(), anonKey: envKey.trim() };
