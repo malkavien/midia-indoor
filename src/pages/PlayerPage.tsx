@@ -307,9 +307,8 @@ export const PlayerPage: React.FC = () => {
   useEffect(() => {
     if (!radioPlaylist || currentAudioTrack) return;
     if (musicPool.length === 0 && adPool.length === 0) return;
-    // Wait until at least the first track is resolved or online
-    const firstId = musicPool[0]?.id ?? adPool[0]?.id;
-    if (firstId && (resolvedUrls[firstId] || !firstId.startsWith('idb://'))) {
+    const firstTrack = musicPool[0] ?? adPool[0];
+    if (firstTrack && (resolvedUrls[firstTrack.id] || !firstTrack.url.startsWith('idb://'))) {
       void pickAndPlayAudio(false);
     }
   }, [radioPlaylist, musicPool, adPool, resolvedUrls, currentAudioTrack, pickAndPlayAudio]);

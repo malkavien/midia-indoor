@@ -76,13 +76,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const loadState = async () => {
     setLoading(true);
     try {
-      let localState = await idbGet<AppDatabaseState>(IDB_STATE_KEY);
-      if (!localState) {
-        localState = await createInitialDemoState();
-        await idbSet(IDB_STATE_KEY, localState);
-      } else {
-        // Ensure demo blobs still exist if demo items are referenced
-        await createInitialDemoState();
+      let localState: AppDatabaseState | undefined;
+      try {
+        localState = await idbGet<AppDatabaseState>(IDB_STATE_KEY);
+        if (!localState) {
+          localState = await createInitialDemoState();
+          await idbSet(IDB_STATE_KEY, localState);
+        } else {
+          await createInitialDemoState();
+        }
+      } catch {
+        // Fallback for restricted mobile WebViews / Private Browsing where IndexedDB is blocked
+        localState = {
+          updatedAt: new Date().toISOString(),
+          media: [],
+          visualPlaylists: [],
+          radioPlaylists: [],
+          screens: []
+        };
       }
       setState(localState);
 
@@ -103,10 +114,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         } else if (data?.payload) {
           const cloudState = data.payload as AppDatabaseState;
           setState(cloudState);
-          await idbSet(IDB_STATE_KEY, cloudState);
+          try {
+            await idbSet(IDB_STATE_KEY, cloudState);
+          } catch {
+            // Ignore IDB write error in restricted private mode
+          }
           setLastSyncError(null);
           setSyncStatus('synced');
-        } else {
+        } else if (localState.screens.length > 0) {
           // Initialize cloud row with current local state
           const { error: upsertErr } = await supabase.from('indoor_state').upsert({
             id: 'default',
@@ -122,6 +137,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
         }
       }
+    } catch (err) {
+      setLastSyncError(err instanceof Error ? err.message : 'Erro ao carregar dados');
+      setSyncStatus('error');
     } finally {
       setLoading(false);
     }
@@ -201,7 +219,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     setState(next);
-    await idbSet(IDB_STATE_KEY, next);
+    await idbSet(IDB_STATE_KEY, next).catch(() => {});
     bcRef.current?.postMessage({ type: 'STATE_UPDATED', payload: next });
 
     const supabase = getSupabaseClient();

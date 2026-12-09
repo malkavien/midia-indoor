@@ -29,7 +29,7 @@ export const VisualPlaylistsTab: React.FC = () => {
     }
     const target = playlists.find((p) => p.id === selectedId) ?? playlists[0];
     setSelectedId(target.id);
-    setDraft(structuredClone(target));
+    setDraft(JSON.parse(JSON.stringify(target)));
   }, [playlists.length, selectedId]);
 
   const handleCreatePlaylist = async () => {
@@ -44,7 +44,7 @@ export const VisualPlaylistsTab: React.FC = () => {
     };
     await saveVisualPlaylist(newPl);
     setSelectedId(newPl.id);
-    setDraft(structuredClone(newPl));
+    setDraft(JSON.parse(JSON.stringify(newPl)));
   };
 
   const addSlideToDraft = (mediaId: string) => {
@@ -122,7 +122,7 @@ export const VisualPlaylistsTab: React.FC = () => {
                 key={pl.id}
                 onClick={() => {
                   setSelectedId(pl.id);
-                  setDraft(structuredClone(pl));
+                  setDraft(JSON.parse(JSON.stringify(pl)));
                 }}
                 className={`cursor-pointer rounded-xl border p-3.5 transition ${
                   pl.id === selectedId
