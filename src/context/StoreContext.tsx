@@ -7,7 +7,7 @@ import {
   VisualPlaylist
 } from '../types';
 import { createInitialDemoState } from '../lib/demoSeed';
-import { idbDeleteBlob, idbGet, idbSaveBlob, idbSet } from '../lib/idb';
+import { idbDeleteBlob, idbGet, idbGetBlob, idbSaveBlob, idbSet } from '../lib/idb';
 import {
   getSupabaseClient,
   getSupabaseConfig,
@@ -210,6 +210,55 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       void supabase.removeChannel(channel);
     };
   }, [isCloudConnected]);
+
+  // Auto-migrate any local IndexedDB media (`idb://media-...`) uploaded before Supabase was connected
+  const migratingRef = useRef(false);
+  useEffect(() => {
+    if (!state || !isCloudConnected || !isOnline || migratingRef.current) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    const pendingLocalItems = state.media.filter(
+      (m) => m.url.startsWith('idb://') && !m.url.startsWith('idb://demo-')
+    );
+    if (pendingLocalItems.length === 0) return;
+
+    let cancelled = false;
+    const migrateLocalBlobs = async () => {
+      migratingRef.current = true;
+      try {
+        const updatedUrlById: Record<string, string> = {};
+        for (const item of pendingLocalItems) {
+          if (cancelled) break;
+          const blobId = item.url.slice('idb://'.length);
+          const blob = await idbGetBlob(blobId).catch(() => undefined);
+          if (!blob) continue; // Only the device that originally uploaded the file has this blob
+          const rawExt = blob.type.split('/')[1]?.split(';')[0] || 'bin';
+          const ext = rawExt === 'mpeg' ? 'mp3' : rawExt;
+          const cloudUrl = await uploadFileToSupabase(blob, `${item.title}.${ext}`);
+          updatedUrlById[item.id] = cloudUrl;
+        }
+
+        if (Object.keys(updatedUrlById).length > 0 && !cancelled) {
+          await persistState((prev) => ({
+            ...prev,
+            media: prev.media.map((m) =>
+              updatedUrlById[m.id] ? { ...m, url: updatedUrlById[m.id] } : m
+            )
+          }));
+        }
+      } catch (err) {
+        console.warn('Falha ao migrar midia local para o Supabase:', err);
+      } finally {
+        migratingRef.current = false;
+      }
+    };
+
+    void migrateLocalBlobs();
+    return () => {
+      cancelled = true;
+    };
+  }, [state?.media, isCloudConnected, isOnline]);
 
   const persistState = async (updater: (prev: AppDatabaseState) => AppDatabaseState) => {
     if (!state) return;

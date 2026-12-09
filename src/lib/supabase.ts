@@ -74,6 +74,7 @@ export async function uploadFileToSupabase(file: File | Blob, fileName: string):
 
   const { error } = await supabase.storage.from('indoor-media').upload(path, file, {
     cacheControl: '31536000',
+    contentType: file.type || undefined,
     upsert: false
   });
 

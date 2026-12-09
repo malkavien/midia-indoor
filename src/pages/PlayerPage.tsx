@@ -134,11 +134,29 @@ export const PlayerPage: React.FC = () => {
     };
   }, [revealHud]);
 
+  const getPlayableUrl = useCallback(
+    (m: MediaItem): string => {
+      if (resolvedUrls[m.id]) return resolvedUrls[m.id];
+      if (m.url.startsWith('idb://')) return '';
+      return m.url;
+    },
+    [resolvedUrls]
+  );
+
   // ================= VISUAL SLIDESHOW ENGINE =================
   const [slideIdx, setSlideIdx] = useState(0);
+
+  const playableVisualItems = useMemo(() => {
+    if (!visualPlaylist || !state) return [];
+    return visualPlaylist.items.filter((it) => {
+      const m = state.media.find((x) => x.id === it.mediaId);
+      return Boolean(m && getPlayableUrl(m));
+    });
+  }, [visualPlaylist, state, getPlayableUrl]);
+
   const currentSlideItem =
-    visualPlaylist && visualPlaylist.items.length > 0
-      ? visualPlaylist.items[slideIdx % visualPlaylist.items.length]
+    playableVisualItems.length > 0
+      ? playableVisualItems[slideIdx % playableVisualItems.length]
       : null;
 
   const currentVisualMedia: MediaItem | null = useMemo(() => {
@@ -147,9 +165,9 @@ export const PlayerPage: React.FC = () => {
   }, [currentSlideItem, state]);
 
   const advanceSlide = useCallback(() => {
-    if (!visualPlaylist || visualPlaylist.items.length === 0) return;
-    setSlideIdx((prev) => (prev + 1) % visualPlaylist.items.length);
-  }, [visualPlaylist]);
+    if (playableVisualItems.length === 0) return;
+    setSlideIdx((prev) => (prev + 1) % playableVisualItems.length);
+  }, [playableVisualItems.length]);
 
   useEffect(() => {
     if (!currentSlideItem || !currentVisualMedia) return;
@@ -183,19 +201,19 @@ export const PlayerPage: React.FC = () => {
     if (!radioPlaylist || !state) return [];
     const tracks = radioPlaylist.musicIds
       .map((id) => state.media.find((m) => m.id === id))
-      .filter((m): m is MediaItem => Boolean(m));
+      .filter((m): m is MediaItem => Boolean(m && getPlayableUrl(m)));
     if (radioPlaylist.shuffleMusic) {
       return [...tracks].sort((a, b) => a.id.localeCompare(b.id));
     }
     return tracks;
-  }, [radioPlaylist, state]);
+  }, [radioPlaylist, state, getPlayableUrl]);
 
   const adPool = useMemo(() => {
     if (!radioPlaylist || !state) return [];
     return radioPlaylist.adIds
       .map((id) => state.media.find((m) => m.id === id))
-      .filter((m): m is MediaItem => Boolean(m));
-  }, [radioPlaylist, state]);
+      .filter((m): m is MediaItem => Boolean(m && getPlayableUrl(m)));
+  }, [radioPlaylist, state, getPlayableUrl]);
 
   const pickAndPlayAudio = useCallback(
     async (forceAd = false) => {
@@ -249,7 +267,8 @@ export const PlayerPage: React.FC = () => {
 
       if (!chosen) return;
 
-      const src = resolvedUrls[chosen.id] || chosen.url;
+      const src = getPlayableUrl(chosen);
+      if (!src) return;
       setCurrentAudioTrack(chosen);
 
       const el = audioRef.current;
@@ -267,16 +286,22 @@ export const PlayerPage: React.FC = () => {
         await el.play();
         setIsAudioPlaying(true);
         setAutoplayBlocked(false);
-      } catch {
+      } catch (err) {
         setIsAudioPlaying(false);
-        setAutoplayBlocked(true);
+        const errName =
+          err instanceof DOMException ? err.name : (err as { name?: string })?.name;
+        if (errName === 'NotAllowedError') {
+          setAutoplayBlocked(true);
+        } else {
+          setAutoplayBlocked(false);
+        }
       }
     },
     [
       radioPlaylist,
       adPool,
       musicPool,
-      resolvedUrls,
+      getPlayableUrl,
       currentAudioTrack?.type,
       isVideoWithSoundPlaying
     ]
@@ -307,31 +332,32 @@ export const PlayerPage: React.FC = () => {
   useEffect(() => {
     if (!radioPlaylist || currentAudioTrack) return;
     if (musicPool.length === 0 && adPool.length === 0) return;
-    const firstTrack = musicPool[0] ?? adPool[0];
-    if (firstTrack && (resolvedUrls[firstTrack.id] || !firstTrack.url.startsWith('idb://'))) {
-      void pickAndPlayAudio(false);
-    }
-  }, [radioPlaylist, musicPool, adPool, resolvedUrls, currentAudioTrack, pickAndPlayAudio]);
+    void pickAndPlayAudio(false);
+  }, [radioPlaylist, musicPool, adPool, currentAudioTrack, pickAndPlayAudio]);
 
   const unlockAudioAndFullscreen = async () => {
-    try {
-      if (!document.fullscreenElement && screen?.mode !== 'radio_only') {
-        await document.documentElement.requestFullscreen();
-      }
-    } catch {
-      // Ignore fullscreen restriction
-    }
+    // Always close the prompt overlay immediately when tapped
+    setAutoplayBlocked(false);
 
+    // 1. Start audio FIRST right inside the user tap gesture (required on iOS Safari & Android Chrome)
     if (audioRef.current && currentAudioTrack) {
       try {
         await audioRef.current.play();
         setIsAudioPlaying(true);
-        setAutoplayBlocked(false);
       } catch {
         void pickAndPlayAudio(false);
       }
     } else {
       void pickAndPlayAudio(false);
+    }
+
+    // 2. Request fullscreen AFTER starting audio so fullscreen doesn't consume the mobile gesture token
+    try {
+      if (!document.fullscreenElement && screen?.mode !== 'radio_only') {
+        await document.documentElement.requestFullscreen?.();
+      }
+    } catch {
+      // Ignore fullscreen restriction on mobile browsers like iOS Safari
     }
   };
 
@@ -435,9 +461,7 @@ export const PlayerPage: React.FC = () => {
       ? 'animate-fade-in'
       : '';
 
-  const currentVisualSrc = currentVisualMedia
-    ? resolvedUrls[currentVisualMedia.id] || currentVisualMedia.url
-    : '';
+  const currentVisualSrc = currentVisualMedia ? getPlayableUrl(currentVisualMedia) : '';
 
   return (
     <div
@@ -594,6 +618,7 @@ export const PlayerPage: React.FC = () => {
                 key={`${currentSlideItem?.id}-${slideIdx}`}
                 src={currentVisualSrc}
                 alt={currentVisualMedia.title}
+                onError={advanceSlide}
                 className={`h-full w-full object-cover ${transitionClass}`}
               />
             )

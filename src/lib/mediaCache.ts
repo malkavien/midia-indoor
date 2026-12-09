@@ -73,7 +73,7 @@ export async function preloadMediaItems(
 
   for (const item of uniqueItems) {
     const resolved = await resolveMediaUrl(item.url);
-    urlMap[item.id] = resolved || item.url;
+    urlMap[item.id] = resolved || (item.url.startsWith('idb://') ? '' : item.url);
     count++;
     onProgress?.(count, uniqueItems.length);
   }
